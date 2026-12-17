@@ -144,6 +144,9 @@ body.tv .top,body.tv .foot{display:none}body.tv main{max-width:none;padding:0}
 .qrbox img,.qrbox canvas{width:56vh;height:56vh;display:block}
 .chips.tvc{justify-content:flex-start;gap:1.2vh}.chips.tvc li{font-size:max(16px,2.6vh);padding:.6vh 1.4vh .6vh .6vh}.chips.tvc svg{width:max(30px,5.5vh);height:max(30px,5.5vh)}
 .tvend{text-align:center}.tvend .gbox{width:min(46vh,60vw)}.tvend .gtxt h3{font-size:max(40px,8vh)}.tvend .gtxt p{font-size:max(22px,4vh);max-width:70vw;margin:0 auto}
+.tvclk{font:800 max(18px,3.4vh) 'Baloo 2',sans-serif;background:var(--cream);color:#7a0a1c;border-radius:999px;padding:.2vh 1.2vw;white-space:nowrap}
+.tvclk.late,.clk.late{background:var(--red);color:#fff;animation:pulse 1s infinite}
+@keyframes pulse{50%{transform:scale(1.08)}}
 .pill{background:var(--gold);color:#3b1d00;border-radius:999px;padding:4px 12px;font-weight:800;font-size:14px}.pill.won{background:#3fb56b;color:#fff}
 .near{text-align:center;font-weight:800;margin:0 0 10px;min-height:1.4em;color:var(--gold)}
 .gsp{position:absolute;width:9%;transform:translate(-50%,-70%);transition:left .6s ease,top .6s ease;animation:gb 1s ease-in-out infinite alternate;filter:drop-shadow(0 0 8px #fff) drop-shadow(0 4px 3px rgba(0,0,0,.35))}
@@ -372,9 +375,12 @@ const ini=n=>String(n||'?').trim().split(/\s+/).slice(0,2).map(w=>w[0]).join('')
 let db=null,user=null,assets=null,uid=null,canEdit=false;
 let state=null,stateLoaded=false,players=[],claims=[],claimsInit=false,retos=[],retosInit=false,swaps=[],swapsInit=false,spots=[];
 let myDoc=null,view='',busy=false,spinning=false,prizeScreen=null,uiPos=null,readOnly=false,errMsg='',hint='Toca "Lanzar dado" y busca los regalos del tablero.',lastDie=1,resetArm=false,lastQr='',showPz=false,tvMode='',cool=0,tvKey='';
-const photoSeen=new Set(),SPOTS=3;
+const photoSeen=new Set(),SPOTS=4;
 const mod=x=>((x%N)+N)%N;
 const COOL=()=>Math.max(0,Math.min(30,+(state&&state.cooldown!=null?state.cooldown:6)||0));
+const DUR=()=>Math.max(1,Math.min(60,+(state&&state.durationMin)||10));
+const timeLeft=()=>state&&state.endsAt&&state.status==='playing'?Math.max(0,state.endsAt-Date.now()):null;
+const fmt=ms=>{const x=Math.ceil(ms/1000);return Math.floor(x/60)+':'+String(x%60).padStart(2,'0');};
 const prizesOf=()=>(state&&state.prizes&&state.prizes.length)?state.prizes:[];
 const roundClaims=()=>claims.filter(c=>state&&c.round===state.round).sort((a,b)=>(a.at||0)-(b.at||0));
 const prizesLeft=()=>Math.max(0,prizesOf().length-roundClaims().length);
@@ -474,12 +480,12 @@ const T={
  empty:()=>`<section class="card"><h2>El juego aún no está listo</h2><p>El anfitrión todavía no ha creado la partida.</p>${canEdit?'<button id="mk" class="big">Crear juego con los valores iniciales</button>':''}</section>`,
  join:()=>`<section class="card"><h2>¡Únete a la carrera!</h2><p>Elige tu personaje navideño y escribe tu nombre como quieres que aparezca en la pantalla grande.</p><form id="jf"><div class="pick" role="radiogroup" aria-label="Personaje">${CHARS.map(c=>`<button type="button" role="radio" aria-checked="false" data-c="${c.id}"><svg viewBox="0 0 64 64" aria-hidden="true">${c.s}</svg>${c.name}</button>`).join('')}</div>${(state.teams||[]).length?sel('tm',state.teams,'Elige tu equipo'):''}<input id="nm" maxlength="24" autocomplete="nickname" placeholder="Tu nombre" required><button class="big">Entrar</button></form><p class="note" id="jn"></p></section>`,
  wait:()=>`<section class="card"><h2 id="wh"></h2><p>Ya estás dentro. La carrera empieza cuando el anfitrión dé la salida.</p><p class="note" id="wc"></p><ul class="chips" id="wl"></ul></section>`,
- board:()=>`<section class="play"><div class="status"><div style="display:flex;gap:10px;align-items:center"><span id="pav" style="width:52px;height:52px;flex:none"></span><div><b id="pn"></b><span id="pp"></span></div></div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span id="prem"></span><button id="snd" class="mini">Sonido: sí</button></div></div><p class="near" id="near"></p><div class="map" id="bd"></div><div class="ctrl"><div id="die" class="die"></div><button id="roll" class="big">Lanzar dado</button></div><p class="hint" id="hint"></p><div class="keys"><span style="--c:#c8102e">Regalo: cae justo en él para ganarlo</span><span style="--c:#f5c443">? Pregunta: +2 / −2</span><span style="--c:#3fb56b">Trineo +3</span><span style="--c:#4c9ae0">Bola de nieve −3</span><span style="--c:#8e44ad">! Reto en vivo: +3</span><span style="--c:#f08a24">⇄ Intercambio de lugar</span></div></section>`,
- prize:()=>`<section class="card"><h2>¡Encontraste un regalo!</h2><p id="sl-sub">Gira la tragamonedas para descubrir tu premio.</p><div class="machine"><div class="reels">${'<div class="reel"><div class="strip"></div></div>'.repeat(3)}</div></div><button id="spin" class="big">Girar</button><p id="sres" class="res"></p><div id="after" hidden><div id="ph"></div><p class="note" id="phs"></p><button id="back" class="big">Seguir jugando</button><p class="note">Ya no puedes ganar otro premio, pero sigues sumando para tu equipo y para los premios especiales.</p></div></section>`,
+ board:()=>`<section class="play"><div class="status"><div style="display:flex;gap:10px;align-items:center"><span id="pav" style="width:52px;height:52px;flex:none"></span><div><b id="pn"></b><span id="pp"></span></div></div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span id="clk" class="pill clk" hidden></span><span id="prem"></span><button id="snd" class="mini">Sonido: sí</button></div></div><p class="near" id="near"></p><div class="map" id="bd"></div><div class="ctrl"><div id="die" class="die"></div><button id="roll" class="big">Lanzar dado</button></div><p class="hint" id="hint"></p><div class="keys"><span style="--c:#c8102e">Regalo: cae justo en él para ganarlo</span><span style="--c:#f5c443">? Pregunta: +2 / −2</span><span style="--c:#3fb56b">Trineo +3</span><span style="--c:#4c9ae0">Bola de nieve −3</span><span style="--c:#8e44ad">! Reto en vivo: +3</span><span style="--c:#f08a24">⇄ Intercambio de lugar</span></div></section>`,
+ prize:()=>`<section class="card"><h2>¡Encontraste un regalo!</h2><p id="sl-sub">Gira la tragamonedas para descubrir tu premio.</p><div class="machine"><div class="reels">${'<div class="reel"><div class="strip"></div></div>'.repeat(3)}</div></div><button id="spin" class="big">Girar</button><p id="sres" class="res"></p><div id="after" hidden><div id="ph"></div><p class="note" id="phs"></p><button id="back" class="big">Seguir jugando</button></div></section>`,
  podium:()=>`<section class="card"><h2>¡Mira la pantalla grande!</h2><p>Estamos mostrando el podio y los premios especiales.</p><p id="mpz"></p><ul class="stats" id="mst"></ul></section>`,
  gift:()=>`<section class="card"><h2>¡Se acabó el juego!</h2><p id="gs">Hay una sorpresa para ti. Toca el regalo.</p><button id="gbox" class="gbox" aria-label="Abrir regalo">${giftSvg}</button><div id="gtxt" class="gtxt" hidden><h3>¡Sorpresa!</h3><p id="gmsg"></p></div></section>`,
- tv:()=>`<section class="tvw"><div class="tvh"><h2>Carrera Navideña</h2><div id="tvs"></div><div id="tvlead" class="lead"></div><button id="tvmus" class="mini">Música: no</button><button id="tvfs" class="mini">Pantalla completa</button><button id="tvx" class="mini">Salir</button></div><div id="tvbody"></div><div id="tvreto" class="tvreto" hidden></div></section>`,
- host:()=>`<section><div class="hbar"><div class="hs"><b id="hst"></b><span id="hcount"></span></div><div class="hbtns"><button data-s="lobby">Abrir sala</button><button data-s="playing">¡Empezar!</button><button id="hmove">Mover regalos</button><button data-s="podium">Mostrar podio</button><button data-s="finished">Revelar sorpresa final</button><button id="hreset">Nueva partida</button><button id="hqr">Mostrar solo QR</button><a href="#tv">Pantalla para TV</a><a href="#jugar">Vista de jugador</a></div></div>
+ tv:()=>`<section class="tvw"><div class="tvh"><h2>Carrera Navideña</h2><div id="tvs"></div><div id="tvclk" class="tvclk" hidden></div><div id="tvlead" class="lead"></div><button id="tvmus" class="mini">Música: no</button><button id="tvfs" class="mini">Pantalla completa</button><button id="tvx" class="mini">Salir</button></div><div id="tvbody"></div><div id="tvreto" class="tvreto" hidden></div></section>`,
+ host:()=>`<section><div class="hbar"><div class="hs"><b id="hst"></b><span id="hcount"></span> <span id="hclk" class="tvclk" hidden></span></div><div class="hbtns"><button data-s="lobby">Abrir sala</button><button data-s="playing">¡Empezar!</button><button id="hmove">Mover regalos</button><button id="hplus">+2 min</button><button data-s="podium">Mostrar podio</button><button data-s="finished">Revelar sorpresa final</button><button id="hreset">Nueva partida</button><button id="hqr">Mostrar solo QR</button><a href="#tv">Pantalla para TV</a><a href="#jugar">Vista de jugador</a></div></div>
   <div id="hretos" class="hretos"></div>
   <div class="hgrid"><div><div class="map" id="bd"></div></div>
   <aside><h3 style="display:flex;justify-content:space-between;align-items:center">Premios <button id="hpt" class="mini">Mostrar</button></h3><ul class="plist" id="hpz" hidden></ul><p class="note" id="hpn"></p><div id="hteamw"><h3>Equipos</h3><ol class="rank" id="hteams"></ol></div><h3>Jugadores</h3><ol class="rank" id="hrank"></ol></aside></div>
@@ -489,6 +495,7 @@ const T={
   <label for="cq">Preguntas, una por línea: Pregunta | respuesta correcta | incorrecta | incorrecta | incorrecta</label><textarea id="cq" rows="8"></textarea>
   <label for="cr">Retos en vivo, uno por línea</label><textarea id="cr" rows="6"></textarea>
   <label for="ct">Equipos, uno por línea (déjalo vacío para jugar sin equipos)</label><textarea id="ct" rows="4"></textarea>
+  <label for="cd">Duración del juego en minutos (al terminar pasa solo al podio)</label><input id="cd" type="number" min="1" max="60" inputmode="numeric">
   <label for="cc">Segundos de espera entre lanzamientos (más alto = el juego dura más)</label><input id="cc" type="number" min="0" max="30" inputmode="numeric">
   <label for="cg">Mensaje de la sorpresa final</label><textarea id="cg" rows="3"></textarea>
   <button id="csave" class="big">Guardar cambios</button> <span id="cmsg" class="note"></span></details></section>`
@@ -514,8 +521,9 @@ const B={
   $('#tvfs').onclick=()=>{SND.init();const d=document.documentElement;(document.fullscreenElement?document.exitFullscreen():d.requestFullscreen&&d.requestFullscreen())?.catch?.(()=>{});};
   $('#tvmus').onclick=()=>{SND.init();if(SND.music)SND.stopMusic();else SND.startMusic();$('#tvmus').textContent='Música: '+(SND.music?'sí':'no');};},
  host:()=>{buildBoard();
-  document.querySelectorAll('.hbtns [data-s]').forEach(b=>b.onclick=async()=>{const s=b.dataset.s;const d={status:s};if(s==='playing'){d.startedAt=Date.now();if(!activeSpots().length&&prizesLeft())await seedSpots(state.round);}db.doc('game/state').update(d);});
+  document.querySelectorAll('.hbtns [data-s]').forEach(b=>b.onclick=async()=>{const s=b.dataset.s;const d={status:s};if(s==='playing'){d.startedAt=Date.now();d.endsAt=Date.now()+DUR()*60000;if(!activeSpots().length&&prizesLeft())await seedSpots(state.round);}db.doc('game/state').update(d);});
   $('#hmove').onclick=()=>seedSpots(state.round);
+  $('#hplus').onclick=()=>{if(state.endsAt&&state.status==='playing')db.doc('game/state').update({endsAt:Math.max(Date.now(),state.endsAt)+120000});};
   const r=$('#hreset');r.onclick=async()=>{if(!resetArm){resetArm=true;r.textContent='¿Seguro? Toca otra vez';setTimeout(()=>{resetArm=false;r.textContent='Nueva partida';},4000);return;}resetArm=false;r.textContent='Nueva partida';const nr=(state.round||1)+1;await db.doc('game/state').update({round:nr,status:'lobby'});for(let k=0;k<SPOTS;k++)await db.doc('spots/s'+k).set({round:nr,pos:-1,moves:0});};
   $('#hqr').onclick=openQr;$('#hpt').onclick=()=>{showPz=!showPz;U.host();};
   $('#hretos').onclick=e=>{const b=e.target.closest('button');if(!b)return;const id=b.dataset.ok||b.dataset.no;if(!id)return;b.disabled=true;db.doc('retos/'+id).update({status:b.dataset.ok?'ok':'no'}).catch(()=>{b.disabled=false;});};
@@ -523,10 +531,10 @@ const B={
   $('#csave').onclick=async()=>{const lines=id=>$(id).value.split('\n').map(s=>s.trim()).filter(Boolean);const prizes=lines('#cp').map((name,i)=>({id:'p'+(i+1),name}));
    const questions=lines('#cq').map(l=>l.split('|').map(s=>s.trim())).filter(a=>a.length>=3&&a[0]&&a[1]).map(a=>({q:a[0],a:a.slice(1,5)}));
    const m=$('#cmsg');if(!prizes.length){m.textContent='Agrega al menos un premio.';return;}
-   try{await db.doc('game/state').update({prizes,questions:questions.length?questions:QDEF,retos:lines('#cr').length?lines('#cr'):DEF.retos,teams:lines('#ct').slice(0,12),cooldown:Math.max(0,Math.min(30,+$('#cc').value||0)),giftText:$('#cg').value.trim()||DEF.giftText,joinUrl:$('#cu').value.trim()});
+   try{await db.doc('game/state').update({prizes,questions:questions.length?questions:QDEF,retos:lines('#cr').length?lines('#cr'):DEF.retos,teams:lines('#ct').slice(0,12),cooldown:Math.max(0,Math.min(30,+$('#cc').value||0)),durationMin:Math.max(1,Math.min(60,+$('#cd').value||10)),giftText:$('#cg').value.trim()||DEF.giftText,joinUrl:$('#cu').value.trim()});
     m.textContent=`Guardado: ${prizes.length} premios, ${questions.length||QDEF.length} preguntas.`+(roundClaims().length?' Ojo: ya hay premios entregados en esta partida.':'');}catch(e){m.textContent='No se pudo guardar.';}};}
 };
-function fillCfg(){if(!state||!$('#cp'))return;$('#cp').value=prizesOf().map(p=>p.name).join('\n');$('#cq').value=(state.questions&&state.questions.length?state.questions:QDEF).map(q=>[q.q,...q.a].join(' | ')).join('\n');$('#cr').value=(state.retos&&state.retos.length?state.retos:DEF.retos).join('\n');$('#ct').value=(state.teams||[]).join('\n');$('#cc').value=COOL();$('#cg').value=state.giftText||DEF.giftText;$('#cu').value=state.joinUrl||'';}
+function fillCfg(){if(!state||!$('#cp'))return;$('#cp').value=prizesOf().map(p=>p.name).join('\n');$('#cq').value=(state.questions&&state.questions.length?state.questions:QDEF).map(q=>[q.q,...q.a].join(' | ')).join('\n');$('#cr').value=(state.retos&&state.retos.length?state.retos:DEF.retos).join('\n');$('#ct').value=(state.teams||[]).join('\n');$('#cc').value=COOL();$('#cd').value=DUR();$('#cg').value=state.giftText||DEF.giftText;$('#cu').value=state.joinUrl||'';}
 
 function teamStand(){const ts=state.teams||[];return ts.map(t=>{const ps=roundPlayers().filter(p=>p.team===t);return{t,n:ps.length,w:ps.filter(p=>p.prizeId).length,ok:ps.reduce((s,p)=>s+(p.qOk||0)+(p.retosOk||0),0)};}).sort((a,b)=>b.w-a.w||b.ok-a.ok);}
 function winnersOrder(){return roundClaims().map(c=>{const p=players.find(x=>x.id===c.playerId);return p?{...p,photo:okPhoto(c.photo)?c.photo:p.photo}:{id:c.playerId,name:c.name,photo:c.photo};});}
@@ -559,9 +567,9 @@ const U={
  msg:()=>{$('#lm').textContent=errMsg;},
  wait:()=>{$('#wh').textContent='¡Hola, '+myDoc.name+'!';const ps=roundPlayers();$('#wc').textContent=ps.length+' jugador'+(ps.length===1?'':'es')+' en la sala'+(myDoc.team?' · Tu equipo: '+myDoc.team:'');$('#wl').innerHTML=ps.map(p=>`<li>${avatar(p)}${esc(p.name)}</li>`).join('');},
  board:()=>{if(!busy)uiPos=myDoc.pos||0;drawTokens();$('#pn').textContent=myDoc.name;if(!$('#pav').innerHTML)$('#pav').innerHTML=avatar({...myDoc,id:uid});$('#pp').textContent=`Casilla ${uiPos}`+(myDoc.laps?` · ${myDoc.laps} vuelta${myDoc.laps===1?'':'s'}`:'')+(myDoc.team?` · ${myDoc.team}`:'');
-  const pr=$('#prem');pr.textContent=myDoc.prizeId?'Ya tienes tu regalo':`${activeSpots().length} regalo${activeSpots().length===1?'':'s'} en el tablero`;pr.className=myDoc.prizeId?'pill won':'pill';
+  const pr=$('#prem');pr.textContent=`${activeSpots().length} regalo${activeSpots().length===1?'':'s'} en el tablero`;pr.className='pill';
   const ds=activeSpots().map(s=>mod(s.pos-uiPos)).filter(d=>d>0).sort((a,b)=>a-b);
-  $('#near').textContent=myDoc.prizeId?'Sigue jugando: suma para tu equipo y para los premios especiales.':!prizesLeft()?'Ya se entregaron todos los regalos.':ds.length?`El regalo más cercano está a ${ds[0]} casilla${ds[0]===1?'':'s'}${ds[0]<=6?': ¡necesitas sacar '+ds[0]+'!':'.'}`:'';
+  $('#near').textContent=myDoc.prizeId?'':!prizesLeft()?'Ya se entregaron todos los regalos.':ds.length?`El regalo más cercano está a ${ds[0]} casilla${ds[0]===1?'':'s'}${ds[0]<=6?': ¡necesitas sacar '+ds[0]+'!':'.'}`:'';
   updRoll();$('#hint').textContent=readOnly?'Tu cuenta es solo de lectura: pide al anfitrión acceso de colaborador.':hint;},
  podium:()=>{const m=me();$('#mpz').textContent=m&&m.prizeId?'Tu premio: '+m.prizeName:'';$('#mst').innerHTML=m?[['Preguntas acertadas',m.qOk],['Retos cumplidos',m.retosOk],['Vueltas',m.laps],['Trineos',m.ups],['Bolas de nieve',m.downs],['Intercambios',m.swaps]].map(([t,v])=>`<li><b>${v||0}</b>${t}</li>`).join(''):'';},
  gift:()=>{$('#gmsg').textContent=(me()?me().name+': ':'')+(state.giftText||DEF.giftText);},
@@ -580,8 +588,15 @@ const U={
   if(!$('#qrv').hidden&&joinLink()!==lastQr)openQr();}
 };
 
-function updRoll(){const b=$('#roll');if(!b)return;const w=Math.ceil((cool-Date.now())/1000);b.disabled=busy||readOnly||w>0;b.textContent=w>0&&!busy?`Espera ${w} s`:'Lanzar dado';}
-setInterval(()=>{if(view==='board')updRoll();},400);
+function updRoll(){const b=$('#roll');if(!b)return;if(timeLeft()===0){b.disabled=true;b.textContent='Tiempo terminado';return;}const w=Math.ceil((cool-Date.now())/1000);b.disabled=busy||readOnly||w>0;b.textContent=w>0&&!busy?`Espera ${w} s`:'Lanzar dado';}
+let warned=false,ended=false;
+function updClock(){const t=timeLeft(),late=t!=null&&t<=60000;
+ ['#clk','#tvclk','#hclk'].forEach(k=>{const e=$(k);if(!e)return;e.hidden=t==null;e.textContent=t==null?'':t>0?'Quedan '+fmt(t):'¡Se acabó el tiempo!';e.classList.toggle('late',late);});
+ if(t!=null&&t>0&&t<=60000&&!warned){warned=true;if(view==='tv'||view==='host'){SND.bell();toast('¡Último minuto!');}else if(view==='board')toast('¡Último minuto! Aprovecha tus lanzamientos');}
+ if(t===0&&view==='host'&&canEdit&&!ended){ended=true;db.doc('game/state').update({status:'podium'}).catch(()=>{ended=false;});}
+ if(t==null||t>60000)warned=false;if(t==null||t>0)ended=false;
+ if(view==='board')updRoll();}
+setInterval(updClock,500);
 function fitTv(){const b=$('#tvbody'),m=$('#bd');if(!b||!m||view!=='tv')return;m.style.width=Math.min(b.clientWidth,b.clientHeight*16/9)+'px';}
 addEventListener('resize',fitTv);
 
@@ -660,7 +675,7 @@ async function tryGift(pos){if(myDoc.prizeId||roundClaims().some(c=>c.playerId==
   await ref.set({round:state.round,pos:np,moves:(d.moves||0)+1,lastWinner:myDoc.name,at:Date.now()});
   myDoc.prizeId=p.id;myDoc.prizeName=p.name;myDoc.wonAt=Date.now();return p;}catch(e){return null;}}
 
-async function roll(){if(busy||readOnly||Date.now()<cool)return;busy=true;SND.init();U.board();
+async function roll(){if(busy||readOnly||Date.now()<cool||timeLeft()===0)return;busy=true;SND.init();U.board();
  const n=1+Math.floor(Math.random()*6);await animDie(n);let pos=mod(myDoc.pos||0);pos=await walk(pos,n);let msg=`Sacaste ${n}.`;
  let got=await tryGift(pos);
  if(!got){const t=SPECIAL[pos];let d=0;
@@ -672,7 +687,7 @@ async function roll(){if(busy||readOnly||Date.now()<cool)return;busy=true;SND.in
   if(d)pos=await walk(pos,d);
   if(t)got=await tryGift(pos);}
  myDoc.pos=pos;myDoc.rolls=(myDoc.rolls||0)+1;
- if(!got&&myDoc.prizeId&&activeSpots().some(x=>mod(x.pos)===pos))msg+=' Caíste en un regalo, pero ya tienes el tuyo: ¡déjaselo a otro!';hint=got?msg+' ¡Caíste en un regalo!':msg;cool=Date.now()+COOL()*1000;busy=false;save();
+ hint=got?msg+' ¡Caíste en un regalo!':msg;cool=Date.now()+COOL()*1000;busy=false;save();
  if(got){prizeScreen=got;SND.bell();}render();processSwaps();}
 
 async function doSpin(){if(spinning)return;spinning=true;$('#spin').disabled=true;$('#sl-sub').textContent='Girando…';
